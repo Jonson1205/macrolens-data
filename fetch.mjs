@@ -1,6 +1,6 @@
 // Pulls the FRED series MacroLens needs and saves compact copies under s/ and releases.json.
 // The Cloudflare Worker reads these files when FRED refuses its requests.
-import { writeFileSync, mkdirSync } from 'node:fs';
+import { writeFileSync, mkdirSync, readFileSync } from 'node:fs';
 
 const KEY = process.env.FRED_KEY;
 if (!KEY) throw new Error('FRED_KEY missing');
@@ -44,6 +44,11 @@ for (const [k, rid] of Object.entries(RELEASES)) {
     const j = await get(`https://api.stlouisfed.org/fred/release/dates?release_id=${rid}&api_key=${KEY}&file_type=json&realtime_start=${today}&include_release_dates_with_no_data=true&sort_order=asc&limit=8`);
     releases[k] = (j.release_dates || []).map(x => x.date).filter(d => d >= today).slice(0, 6);
   } catch (e) { failed++; console.error(e.message); }
+}
+// FRED often lists only a few weeks ahead; fill gaps from the BLS schedule in schedule.json
+const sched = JSON.parse(readFileSync('schedule.json', 'utf8'));
+for (const k of ['cpi', 'nfp']) {
+  if (!releases[k]?.length) releases[k] = (sched[k] || []).filter(d => d >= today).slice(0, 6);
 }
 if (Object.keys(releases).length) writeFileSync('releases.json', JSON.stringify(releases));
 console.log(`done, ${failed} failed`);
